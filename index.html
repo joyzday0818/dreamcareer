@@ -1136,6 +1136,36 @@ function App() {
   const [selfPraise, setSelfPraise] = useState("");
   const [tag, setTag] = useState("#누룽지생산");
   const [selfScore, setSelfScore] = useState(50);
+  const [customTagOpen, setCustomTagOpen] = useState(false);
+  const [customTagText, setCustomTagText] = useState("");
+  const [draftRestored, setDraftRestored] = useState(false);
+  const draftKey = currentUser?.id ? "dc_draft_" + currentUser.id : null;
+  // 임시저장 복원 (로그인한 사용자별, 최초 1회)
+  useEffect(() => {
+    if (!draftKey || draftRestored) return;
+    const d = LS.get(draftKey, null);
+    if (d && (d.desc || d.selfPraise || (d.mediaList && d.mediaList.length))) {
+      if (d.desc) setDesc(d.desc);
+      if (d.selfPraise) setSelfPraise(d.selfPraise);
+      if (d.tag) setTag(d.tag);
+      if (typeof d.selfScore === "number") setSelfScore(d.selfScore);
+      if (d.mediaList && d.mediaList.length) setMediaList(d.mediaList);
+      toast("\uD83D\uDCBE \uC774\uC804\uC5D0 \uC4F0\uB358 \uAE00\uC744 \uBD88\uB7EC\uC654\uC5B4\uC694!");
+    }
+    setDraftRestored(true);
+  }, [draftKey]);
+  // 임시저장 (입력이 바뀔 때마다 0.6초 뒤 자동 저장)
+  useEffect(() => {
+    if (!draftKey || !draftRestored) return;
+    const t = setTimeout(() => {
+      if (desc || selfPraise || mediaList.length) {
+        LS.set(draftKey, { desc, selfPraise, tag, selfScore, mediaList });
+      } else {
+        try { localStorage.removeItem(draftKey); } catch {}
+      }
+    }, 600);
+    return () => clearTimeout(t);
+  }, [desc, selfPraise, tag, selfScore, mediaList, draftKey, draftRestored]);
   const [uploading, setUploading] = useState(false);
   // 기업 모집 공고 폼 상태
   const [jobTitle, setJobTitle] = useState("");
@@ -1624,6 +1654,7 @@ function App() {
       setDesc("");
       setSelfScore(50);
       setSelfPraise("");
+      if (draftKey) { try { localStorage.removeItem(draftKey); } catch {} }
       setSyncStatus("saved");
       toast("🎉 업로드 완료!");
       setActiveTab("feed");
@@ -5312,7 +5343,35 @@ function App() {
       fontSize: 12,
       boxShadow: tag === t ? "0 3px 10px rgba(255,107,53,0.28)" : "none"
     }
-  }, JOB_META[t]?.emoji, " ", t)))), /*#__PURE__*/React.createElement("div", {
+  }, JOB_META[t]?.emoji, " ", t)), !JOB_TAGS.includes(tag) && /*#__PURE__*/React.createElement("button", {
+    key: "custom-active",
+    className: "btn",
+    onClick: () => setCustomTagOpen(true),
+    style: { padding: "7px 13px", borderRadius: 12, border: "none", background: C.primary, color: "#fff", fontWeight: 700, fontSize: 12, boxShadow: "0 3px 10px rgba(255,107,53,0.28)" }
+  }, "\u2728 ", tag), /*#__PURE__*/React.createElement("button", {
+    key: "custom-btn",
+    className: "btn",
+    onClick: () => { setCustomTagText(""); setCustomTagOpen(v => !v); },
+    style: { padding: "7px 13px", borderRadius: 12, border: "1.5px dashed " + C.g400, background: "transparent", color: C.g600, fontWeight: 700, fontSize: 12 }
+  }, "\u270F\uFE0F \uC9C1\uC811 \uC785\uB825")), customTagOpen && /*#__PURE__*/React.createElement("div", {
+    style: { display: "flex", gap: 8, marginTop: 10, marginBottom: 6 }
+  }, /*#__PURE__*/React.createElement("input", {
+    value: customTagText,
+    onChange: e => setCustomTagText(e.target.value),
+    placeholder: "\uC9C1\uBB34 \uC774\uB984 (\uC608: \uC81C\uBE75\uBCF4\uC870)",
+    maxLength: 12,
+    autoFocus: true,
+    style: { flex: 1, border: "1.5px solid " + C.g200, borderRadius: 12, padding: "9px 12px", fontSize: 13, outline: "none", background: C.g100, fontFamily: "inherit" }
+  }), /*#__PURE__*/React.createElement("button", {
+    className: "btn",
+    onClick: () => {
+      const t = customTagText.trim().replace(/^#+/, "");
+      if (!t) { toast("\u270F\uFE0F \uC9C1\uBB34 \uC774\uB984\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694!"); return; }
+      setTag("#" + t);
+      setCustomTagOpen(false);
+    },
+    style: { padding: "9px 16px", borderRadius: 12, border: "none", background: C.primary, color: "#fff", fontWeight: 700, fontSize: 13 }
+  }, "\uC801\uC6A9"))), /*#__PURE__*/React.createElement("div", {
     style: {
       background: C.white,
       borderRadius: 18,
@@ -7951,6 +8010,8 @@ function EditModal({
 }) {
   const [editDesc, setEditDesc] = useState(post.desc || "");
   const [editTag, setEditTag] = useState(post.tag || "#누룽지생산");
+  const [editCustomOpen, setEditCustomOpen] = useState(false);
+  const [editCustomText, setEditCustomText] = useState("");
   const [editScore, setEditScore] = useState(post.progress || 50);
   const [editMedia, setEditMedia] = useState(post.mediaList || []);
   const tagColor = JOB_META[editTag]?.color || C.primary;
@@ -7966,15 +8027,11 @@ function EditModal({
     const results = [];
     for (const file of limited) {
       try {
-        const compressed = await compressImage(file);
-        const fd = new FormData();
-        fd.append("file", compressed);
-        fd.append("upload_preset", "dreamcareer");
-        const isVid = file.type.startsWith("video");
-        const res = await fetch(`https://api.cloudinary.com/v1_1/dhahimnof/${isVid?"video":"image"}/upload`, {method:"POST",body:fd});
-        const data = await res.json();
-        if (data.secure_url) results.push({url:data.secure_url, type:file.type});
-      } catch(err) { console.error(err); }
+        const r = await uploadToCloudinary(file);
+        results.push(r);
+      } catch(err) {
+        alert("\u26A0\uFE0F " + (file.name || "\uD30C\uC77C") + " \uC5C5\uB85C\uB4DC \uC2E4\uD328: " + err.message);
+      }
     }
     setEditMedia(prev => [...prev, ...results]);
     setEditUploading(false);
@@ -8254,7 +8311,35 @@ editMedia.length > 0 && /*#__PURE__*/React.createElement("div", {
       fontWeight: editTag === t ? 700 : 400,
       fontSize: 12
     }
-  }, JOB_META[t]?.emoji, " ", t)))), /*#__PURE__*/React.createElement("div", {
+  }, JOB_META[t]?.emoji, " ", t)), !JOB_TAGS.includes(editTag) && /*#__PURE__*/React.createElement("button", {
+    key: "ecustom-active",
+    className: "btn",
+    onClick: () => setEditCustomOpen(true),
+    style: { padding: "6px 12px", borderRadius: 11, border: "none", background: C.primary, color: "#fff", fontWeight: 700, fontSize: 12 }
+  }, "\u2728 ", editTag), /*#__PURE__*/React.createElement("button", {
+    key: "ecustom-btn",
+    className: "btn",
+    onClick: () => { setEditCustomText(""); setEditCustomOpen(v => !v); },
+    style: { padding: "6px 12px", borderRadius: 11, border: "1.5px dashed " + C.g400, background: "transparent", color: C.g600, fontWeight: 700, fontSize: 12 }
+  }, "\u270F\uFE0F \uC9C1\uC811 \uC785\uB825")), editCustomOpen && /*#__PURE__*/React.createElement("div", {
+    style: { display: "flex", gap: 8, marginTop: 10 }
+  }, /*#__PURE__*/React.createElement("input", {
+    value: editCustomText,
+    onChange: e => setEditCustomText(e.target.value),
+    placeholder: "\uC9C1\uBB34 \uC774\uB984 \uC9C1\uC811 \uC785\uB825",
+    maxLength: 12,
+    autoFocus: true,
+    style: { flex: 1, border: "1.5px solid " + C.g200, borderRadius: 11, padding: "8px 12px", fontSize: 13, outline: "none", background: C.white, fontFamily: "inherit" }
+  }), /*#__PURE__*/React.createElement("button", {
+    className: "btn",
+    onClick: () => {
+      const t = editCustomText.trim().replace(/^#+/, "");
+      if (!t) return;
+      setEditTag("#" + t);
+      setEditCustomOpen(false);
+    },
+    style: { padding: "8px 16px", borderRadius: 11, border: "none", background: C.primary, color: "#fff", fontWeight: 700, fontSize: 13 }
+  }, "\uC801\uC6A9"))), /*#__PURE__*/React.createElement("div", {
     style: {
       background: C.g100,
       borderRadius: 16,
