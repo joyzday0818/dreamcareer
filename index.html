@@ -1205,6 +1205,31 @@ function App() {
   const [resumeText, setResumeText] = useState("");
   const [resumeStrengths, setResumeStrengths] = useState([]);
   const [resumeCertificate, setResumeCertificate] = useState("");
+  // 🎬 홈 진입 시 연말 리포트 안내 (학생 계정, 세션당 1번, 한 번 보면 자동 팝업 종료)
+  useEffect(() => {
+    if (!RECAP_AUTO_POPUP) return;
+    if (screen !== "main" || userType !== "student" || !currentUser?.id) return;
+    const myPosts = posts.filter(p => p.userId === currentUser.id);
+    if (myPosts.length === 0) return;
+    const sessKey = "dc_recap_sess_" + currentUser.id;
+    const seenKey = "dc_recap_seen_" + currentUser.id;
+    if (LS.get(seenKey, false)) return;
+    try { if (sessionStorage.getItem(sessKey)) return; } catch (e) {}
+    const t = setTimeout(() => {
+      try { sessionStorage.setItem(sessKey, "1"); } catch (e) {}
+      showRecapInvite({
+        name: currentUser.name,
+        school: currentUser.school,
+        avatar: currentUser.avatar,
+        profilePic: currentUser.pic
+      }, myPosts, {
+        text: resumeText,
+        strengths: resumeStrengths,
+        certificate: resumeCertificate
+      }, () => LS.set(seenKey, true));
+    }, 700);
+    return () => clearTimeout(t);
+  }, [screen, userType, currentUser?.id, posts.length]);
   const [resumeSaving, setResumeSaving] = useState(false);
   const [detailResume, setDetailResume] = useState(null);
   const [aiModal, setAiModal] = useState(null);
@@ -8533,6 +8558,47 @@ function openYearAlbum(student, posts, resume) {
   const url = URL.createObjectURL(blob);
   window.open(url, "_blank");
   setTimeout(() => URL.revokeObjectURL(url), 300000);
+}
+
+// 홈 진입 시 뜨는 "리포트가 도착했어요" 안내 카드
+const RECAP_AUTO_POPUP = true; // false로 바꾸면 자동 팝업이 꺼져요 (버튼으로는 계속 볼 수 있어요)
+function RecapInvite({ student, posts, resume, onView, onLater, onNever }) {
+  const h = React.createElement;
+  const d = React.useMemo(() => buildYearData(student, posts, resume), []);
+  const name = (student && student.name) || "";
+  const pill = (emoji, num, label) => h("div", { style: { flex: 1, background: "rgba(255,255,255,.2)", borderRadius: 14, padding: "10px 4px" } },
+    h("div", { style: { fontSize: 20, fontWeight: 900 } }, emoji + " " + num),
+    h("div", { style: { fontSize: 11, opacity: 0.9, marginTop: 2 } }, label));
+  return h("div", { style: { position: "fixed", inset: 0, zIndex: 1900, background: "rgba(0,0,0,.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 } },
+    h("style", null, "@keyframes riPop{0%{opacity:0;transform:translateY(24px) scale(.92)}100%{opacity:1;transform:none}}@keyframes riBounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}"),
+    h("div", { style: { width: "100%", maxWidth: 340, borderRadius: 28, padding: "30px 22px 20px", textAlign: "center", color: "#fff", background: "linear-gradient(160deg,#FF6B35 0%,#DB2777 100%)", boxShadow: "0 20px 60px rgba(0,0,0,.35)", animation: "riPop .5s ease both" } },
+      h("div", { style: { fontSize: 54, animation: "riBounce 1.6s ease-in-out infinite" } }, "🎬"),
+      h("div", { style: { fontSize: 12, fontWeight: 800, letterSpacing: 3, opacity: 0.9, marginTop: 8 } }, d.year + " RECAP"),
+      h("div", { style: { fontSize: 22, fontWeight: 900, lineHeight: 1.4, margin: "8px 0 6px" } }, name + "님의", h("br"), "한 해 리포트가 도착했어요!"),
+      h("div", { style: { fontSize: 13, opacity: 0.92, marginBottom: 16 } }, "올해 내가 해낸 일, 한번 볼까요?"),
+      h("div", { style: { display: "flex", gap: 8, marginBottom: 18 } },
+        pill("✍️", d.n + "개", "기록"), pill("💛", d.totalLikes, "응원"), pill("📷", d.photoCount + "장", "사진")),
+      h("button", { className: "btn", onClick: onView, style: { width: "100%", padding: "15px", borderRadius: 16, border: "none", background: "#fff", color: "#DB2777", fontWeight: 900, fontSize: 16, cursor: "pointer" } }, "🎬 지금 보기"),
+      h("button", { className: "btn", onClick: onLater, style: { width: "100%", marginTop: 8, padding: "11px", border: "none", background: "transparent", color: "#fff", fontWeight: 700, fontSize: 14, cursor: "pointer" } }, "나중에 볼래요"),
+      h("button", { className: "btn", onClick: onNever, style: { marginTop: 2, padding: "6px", border: "none", background: "transparent", color: "rgba(255,255,255,.7)", fontWeight: 500, fontSize: 11, cursor: "pointer" } }, "다시 보지 않기")
+    )
+  );
+}
+
+function showRecapInvite(student, posts, resume, onSeen) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = ReactDOM.createRoot(host);
+  const close = () => {
+    try { root.unmount(); } catch (e) {}
+    if (host.parentNode) host.parentNode.removeChild(host);
+  };
+  root.render(React.createElement(RecapInvite, {
+    student, posts, resume,
+    onView: () => { onSeen && onSeen(); close(); openYearReport(student, posts, resume); },
+    onLater: close,
+    onNever: () => { onSeen && onSeen(); close(); }
+  }));
 }
 // ===================== /연말 리포트 =====================
 
